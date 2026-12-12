@@ -31,6 +31,8 @@ node_modules
 /.sass-cache
 /connect.lock
 /coverage
+/seedchain*.dump
+/seedchain*.dump.age
 /libpeerconnection.log
 npm-debug.log
 yarn-error.log

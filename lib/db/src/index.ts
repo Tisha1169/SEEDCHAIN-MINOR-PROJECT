@@ -20,7 +20,12 @@ const ssl =
 
 export const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  max: Number(process.env.DATABASE_POOL_MAX ?? 10),
+  // Keep the pool small on Neon Free. Session advisory locks and LISTEN/NOTIFY
+  // require the direct endpoint rather than transaction pooling.
+  max: Number(process.env.DATABASE_POOL_MAX ?? 5),
+  connectionTimeoutMillis: Number(process.env.DATABASE_CONNECTION_TIMEOUT_MS ?? 15_000),
+  idleTimeoutMillis: Number(process.env.DATABASE_IDLE_TIMEOUT_MS ?? 30_000),
+  keepAlive: true,
   ssl,
 });
 

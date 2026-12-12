@@ -13,7 +13,7 @@
 
 | Variable | Required | Meaning |
 |---|---|---|
-| `DATABASE_URL` | ✔ | PostgreSQL connection string |
+| `DATABASE_URL` | ✔ | PostgreSQL connection string; on Neon use the direct (non-pooler) URL because migrations, session advisory locks and LISTEN/NOTIFY need session semantics |
 | `DATABASE_SSL` | managed DBs | `require` to enable TLS (`DATABASE_SSL_REJECT_UNAUTHORIZED=false` only for self-signed chains) |
 | `AUTH_SECRET` | ✔ | ≥ 32 random chars (`openssl rand -base64 48`); keys the session-token HMAC |
 | `PUBLIC_TRACE_BASE_URL` | ✔ | `https://your-domain`. Encoded into every printed QR. **Never change after printing labels.** |
@@ -65,16 +65,17 @@ AUTH_SECRET=$(openssl rand -base64 48) docker compose up --build   # http://loca
 
 Structured Pino JSON logs with a request id on every line (`X-Request-Id` is echoed to clients; every trace event stores the request id in metadata). Alerts cover integrity, delays, scans and external-data health. Add your platform's log shipping and uptime monitor on `/ready`.
 
-## Render (what is deployed now)
+## Render + Neon
 
-`render.yaml` defines one Docker web service (`seedchain-tisha`) and one PostgreSQL database (`seedchain-db`). Live URL: **https://seedchain-tisha.onrender.com** (also the `PUBLIC_TRACE_BASE_URL`, so every QR points there).
+`render.yaml` defines one free Docker web service (`seedchain-tisha`). The existing public URL remains **https://seedchain-tisha.onrender.com** (also `PUBLIC_TRACE_BASE_URL`, so printed QR links keep the same host). PostgreSQL is a separate Neon Free project; create the database from the Neon console and set its **direct (non-pooler)** connection string as the `DATABASE_URL` secret in Render. Set `DATABASE_SSL=require` (already in the Blueprint); never commit the connection string.
 
-* **Free plans are for testing.** The free web service sleeps when idle (first request can take about 50 s) and the free database is **deleted after 30 days**. Switch both `plan:` values in `render.yaml` to a paid plan before real farmers use it, and take backups.
-* Created from the public repo URL, so pushes do **not** auto-deploy: use *Manual Deploy → Deploy latest commit* in the Render dashboard (or connect the GitHub account to Render to enable auto-deploy).
-* Free Render has no shell. Create an admin by running the CLI locally against the database's *External Database URL*:
-  `DATABASE_URL='<external url>?sslmode=require' DATABASE_SSL=require ADMIN_EMAIL=… ADMIN_NAME=… ADMIN_PASSWORD=… node artifacts/api-server/dist/cli/create-admin.mjs`
+* Render's free web service sleeps when idle, so its first request can take about 50 seconds. Neon Free currently provides 100 CU-hours, 1 GB of storage and 5 GB egress per project; compute scales to zero after five idle minutes. Monitor usage in the Neon console.
+* Use Neon's direct endpoint, not the `-pooler` endpoint. Migrations and the scheduler use session advisory locks, and real-time updates use PostgreSQL `LISTEN/NOTIFY`; all require a stable PostgreSQL session. The listener exists only while the Render process is awake. SSE clients refetch or poll when the listener is disconnected.
+* If Render is connected to GitHub, it auto-deploys from `main`; otherwise use *Manual Deploy → Deploy latest commit* in the Render dashboard.
+* Free Render has no shell. Create the first admin by running the CLI locally against Neon's direct URL (keep it out of shell history and logs):
+  `DATABASE_URL='<Neon direct URL>' DATABASE_SSL=require ADMIN_EMAIL=… ADMIN_NAME=… ADMIN_PASSWORD=… node artifacts/api-server/dist/cli/create-admin.mjs`
 * PAU (pau.edu) answers **403 to Render's network**. Its weekly check will therefore fail (the last good data stays visible as *Cached* with an alert). Refresh it from a machine that can reach PAU:
-  `DATABASE_URL='<external url>?sslmode=require' DATABASE_SSL=require node artifacts/api-server/dist/cli/run-source.mjs pau_potato_punjab`
+  `DATABASE_URL='<Neon direct URL>' DATABASE_SSL=require node artifacts/api-server/dist/cli/run-source.mjs pau_potato_punjab`
 * FAOSTAT works from Render. Mandi prices need `DATA_GOV_IN_API_KEY` set in the service's environment; weather needs farms with coordinates.
 * The Vercel project hosts only the static frontend with no API, so it cannot sign anyone in. Use the Render URL.
 

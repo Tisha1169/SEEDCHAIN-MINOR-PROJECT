@@ -1,0 +1,37 @@
+name: Database backup
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 2 * * 0"
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Install PostgreSQL client and age
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes age postgresql-client
+      - name: Dump and encrypt database
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          AGE_RECIPIENT: ${{ secrets.AGE_RECIPIENT }}
+        run: |
+          set -euo pipefail
+          test -n "$DATABASE_URL" || { echo "DATABASE_URL secret is missing" >&2; exit 1; }
+          test -n "$AGE_RECIPIENT" || { echo "AGE_RECIPIENT secret is missing" >&2; exit 1; }
+          pg_dump --format=custom --no-owner --file="$RUNNER_TEMP/seedchain.dump" "$DATABASE_URL"
+          age --recipient "$AGE_RECIPIENT" --output "$RUNNER_TEMP/seedchain.dump.age" "$RUNNER_TEMP/seedchain.dump"
+          rm -f "$RUNNER_TEMP/seedchain.dump"
+      - name: Store encrypted backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: seedchain-db-${{ github.run_id }}
+          path: ${{ runner.temp }}/seedchain.dump.age
+          retention-days: 30
+          if-no-files-found: error

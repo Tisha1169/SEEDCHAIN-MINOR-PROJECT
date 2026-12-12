@@ -11,19 +11,20 @@ PostgreSQL is the **only** stateful component. The API container holds no files 
 
 ## Backups
 
-1. **Managed provider backups (primary).** Enable automated daily snapshots **and** point-in-time recovery (WAL archiving), retention ≥ 14 days, in a different region/zone from the primary where possible.
-2. **Logical dump (secondary, independent of the provider)**, e.g. nightly from a scheduler:
+1. **Managed provider recovery (primary).** Neon Free has limited restore history; do not treat it as the only backup. Check the Neon console's current restore window and keep an independent logical dump.
+2. **Encrypted logical dump (secondary, independent of the database provider).** The repository's `Database backup` GitHub Actions workflow can run weekly or manually. It runs `pg_dump` against Neon's **direct** endpoint, encrypts the custom-format dump with `age`, and stores the encrypted artifact for 30 days. Configure repository secrets `DATABASE_URL` and `AGE_RECIPIENT` (the public age recipient); keep the matching private age identity offline. Scheduled dumps use Neon egress, so monitor the 5 GB/month free allowance and database size. For a small database, increase the schedule to daily if usage permits:
    ```bash
    pg_dump --format=custom --no-owner --file=seedchain-$(date +%F).dump "$DATABASE_URL"
    ```
-   Encrypt it (`age`/`gpg`) and copy it off-platform. The dump contains personal data (names, phone numbers, e-mails): store it as sensitive.
+   Decrypt an artifact with `age -d -i age-identity.txt -o seedchain.dump seedchain.dump.age`. The unencrypted dump contains personal data (names, phone numbers, e-mails); keep it local and delete it after restore.
 3. **Before every deploy that includes a migration:** take a snapshot (or a dump) and note its id in the release notes.
 
 ## Restore
 
 ```bash
+age -d -i age-identity.txt -o seedchain.dump seedchain.dump.age
 createdb seedchain_restore
-pg_restore --no-owner --dbname=seedchain_restore seedchain-2026-10-07.dump
+pg_restore --no-owner --dbname=seedchain_restore seedchain.dump
 # smoke-check before cutting over
 psql seedchain_restore -c "select count(*) from lots; select count(*) from qr_codes where status='ACTIVE'; select count(*) from traceability_events;"
 ```
